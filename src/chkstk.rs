@@ -40,6 +40,31 @@ cfg_select! {
         }
     }
     target_arch = "x86_64" => {
-        compiler_error!("x86_64 is not supported yet");
+        // Windows x64 `__chkstk`: called with the frame size in `rax` before the
+        // caller does `sub rsp, rax`. Probe each 4 KiB page and preserve `rax`
+        // and `rcx`; the caller adjusts RSP itself.
+        #[unsafe(naked)]
+        #[unsafe(no_mangle)]
+        pub unsafe extern "custom" fn __chkstk() {
+            core::arch::naked_asm!(
+                "push   rcx",
+                "push   rax",
+                "cmp    rax, 0x1000",
+                "lea    rcx, [rsp + 24]",
+                "jb     3f",
+                "2:",
+                "sub    rcx, 0x1000",
+                "test   qword ptr [rcx], rcx",
+                "sub    rax, 0x1000",
+                "cmp    rax, 0x1000",
+                "ja     2b",
+                "3:",
+                "sub    rcx, rax",
+                "test   qword ptr [rcx], rcx",
+                "pop    rax",
+                "pop    rcx",
+                "ret",
+            );
+        }
     }
 }
